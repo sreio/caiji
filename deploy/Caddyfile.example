@@ -1,0 +1,8 @@
+# 改成你控制的主机名。在启用代理前先从本机初始化私人密码。
+caiji.example.com {
+  encode zstd gzip
+  reverse_proxy 127.0.0.1:17939 {
+    header_up Host 127.0.0.1:17939
+    header_up X-Forwarded-Proto https
+  }
+}

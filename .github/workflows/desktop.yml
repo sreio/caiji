@@ -1,0 +1,118 @@
+name: 彩记桌面端打包
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macOS-universal
+            runner: macos-15
+          - platform: Windows-x64
+            runner: windows-2025
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 确定客户端版本
+        id: app
+        run: |
+          node <<'JS'
+          const fs = require('node:fs')
+          const config = require('./wails.json')
+          const tag = process.env.GITHUB_REF_TYPE === 'tag'
+          const version = tag ? process.env.GITHUB_REF_NAME.slice(1) : config.info.productVersion
+          if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('版本号应为三段数字')
+          if (tag) {
+            config.info.productVersion = version
+            fs.writeFileSync('wails.json', JSON.stringify(config, null, 2))
+          }
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'version=' + version + '\n')
+          fs.appendFileSync(process.env.GITHUB_ENV, 'VERSION=' + version + '\n')
+          JS
+          mkdir -p release
+
+      - name: 安装依赖并测试
+        run: |
+          go mod download
+          go install "github.com/wailsapp/wails/v2/cmd/wails@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2)"
+          npm --prefix frontend ci
+          npm --prefix frontend test
+          go test ./...
+          go vet ./...
+
+      - name: 打包并校验 macOS 通用磁盘映像
+        if: runner.os == 'macOS'
+        run: |
+          make mac
+          lipo build/bin/Caiji.app/Contents/MacOS/Caiji -verify_arch arm64 x86_64
+          dmg="release/Caiji-$VERSION-macOS.dmg"
+          hdiutil create -volname 彩记 -srcfolder build/bin/Caiji.app -format UDZO "$dmg"
+          hdiutil verify "$dmg"
+          cd release
+          shasum -a 256 *.dmg > SHA256SUMS
+          shasum -a 256 -c SHA256SUMS
+
+      - name: 编译 Windows x64 客户端
+        if: runner.os == 'Windows'
+        run: |
+          npm --prefix frontend run build
+          wails build -s -m -skipbindings -nosyncgomod -trimpath -platform windows/amd64 -o Caiji.exe -nocolour
+
+      - name: 打包并校验 Windows 安装版和便携版
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (!(Test-Path $compiler)) {
+            choco install nsis --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'NSIS 安装失败' }
+          }
+          & $compiler /INPUTCHARSET UTF8 build\windows\installer.nsi
+          if ($LASTEXITCODE -ne 0) { throw '安装包生成失败' }
+          $installer = "release/Caiji-$env:VERSION-Setup-x64.exe"
+          if ((Get-Item $installer).Length -le 0) { throw '安装包为空' }
+          $portable = "release/Caiji-$env:VERSION-Windows-portable.zip"
+          Compress-Archive -Path 'build/bin/Caiji.exe','README.md','docs','deploy' -DestinationPath $portable
+          Expand-Archive -Path $portable -DestinationPath "$env:RUNNER_TEMP/portable"
+          if ((Get-FileHash build/bin/Caiji.exe).Hash -ne (Get-FileHash "$env:RUNNER_TEMP/portable/Caiji.exe").Hash) {
+            throw '便携版程序校验失败'
+          }
+          Set-Location release
+          Get-FileHash *.exe,*.zip | ForEach-Object {
+            "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)"
+          } | Set-Content SHA256SUMS -Encoding ascii
+
+      - name: 上传安装包和 SHA-256 校验文件
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Caiji-${{ steps.app.outputs.version }}-${{ matrix.platform }}
+          path: |
+            release/Caiji-${{ steps.app.outputs.version }}-*
+            release/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0

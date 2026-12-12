@@ -1,0 +1,20 @@
+[Unit]
+Description=Caiji personal archive
+After=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=caiji
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/caiji
+ExecStart=/usr/local/bin/caiji-server -addr 127.0.0.1:17939 -data /var/lib/caiji
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

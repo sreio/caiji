@@ -1,0 +1,17 @@
+frontend/node_modules/
+frontend/dist/*
+!frontend/dist/.keep
+frontend/wailsjs/
+frontend/public/ocr/
+build/bin/
+release/
+*.db*
+*.sqlite*
+*.log
+*.local
+coverage/
+.DS_Store
+caiji
+*.app/
+*.exe
+tmp/

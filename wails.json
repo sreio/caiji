@@ -1,0 +1,18 @@
+{
+  "name": "Caiji",
+  "outputfilename": "Caiji",
+  "frontend:install": "npm ci",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:dev:serverUrl": "auto",
+  "author": {
+    "name": "sreio"
+  },
+  "info": {
+    "companyName": "sreio",
+    "productName": "彩记",
+    "productVersion": "1.1.1",
+    "copyright": "sreio · 彩记",
+    "comments": "开奖档案与个人票夹"
+  }
+}
